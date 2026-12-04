@@ -1,6 +1,6 @@
 // Obsolete forwarder — use: dotnet run --project codegen/Novolis.Raylib.Pipeline -- run <profile>
 #:sdk Microsoft.NET.Sdk
-#:property TargetFramework=net10.0
+#:property TargetFramework=net11.0
 #:property PublishAot=false
 #:property PackAsTool=false
 #:property ImplicitUsings=enable

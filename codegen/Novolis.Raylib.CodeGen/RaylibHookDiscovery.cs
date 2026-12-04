@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 using Novolis.CodeGen.Bindings;
 using Novolis.CodeGen.Bindings.Roslyn;
 using Novolis.Raylib.Manifests;
@@ -21,8 +21,8 @@ internal static class RaylibHookDiscovery
             foreach (var path in new[]
                      {
                          Path.Combine(baseDir, $"{hooksName}.dll"),
-                         Path.Combine(baseDir, "..", "Novolis.Raylib.CodeGen.Hooks", "bin", "Debug", "net10.0", $"{hooksName}.dll"),
-                         Path.Combine(baseDir, "..", "Novolis.Raylib.CodeGen.Hooks", "bin", "Release", "net10.0", $"{hooksName}.dll"),
+                         Path.Combine(baseDir, "..", "Novolis.Raylib.CodeGen.Hooks", "bin", "Debug", "net11.0", $"{hooksName}.dll"),
+                         Path.Combine(baseDir, "..", "Novolis.Raylib.CodeGen.Hooks", "bin", "Release", "net11.0", $"{hooksName}.dll"),
                      })
             {
                 var full = Path.GetFullPath(path);

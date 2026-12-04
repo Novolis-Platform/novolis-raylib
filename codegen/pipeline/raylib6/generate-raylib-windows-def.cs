@@ -1,7 +1,7 @@
 // Maintainer: emit a .def for raylib.dll so MSVC lib.exe can build an import library for the raygui shim.
 // Usage (repo root): dotnet run --file codegen/pipeline/raylib6/generate-raylib-windows-def.cs -- <path-to-raylib.dll> <output.def>
 #:sdk Microsoft.NET.Sdk
-#:property TargetFramework=net10.0
+#:property TargetFramework=net11.0
 #:property PublishAot=false
 #:property PackAsTool=false
 #:property ImplicitUsings=enable

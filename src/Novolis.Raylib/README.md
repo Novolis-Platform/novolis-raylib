@@ -14,7 +14,7 @@ One-line install for the full Novolis Raylib stack: [raylib](https://www.raylib.
 dotnet add package Novolis.Raylib
 ```
 
-**Prerequisites:** .NET 10 SDK. Native binaries are included per RID (see [Novolis.Raylib.Native](https://github.com/novolis/novolis-raylib/blob/main/src/Novolis.Raylib.Native/README.md)).
+**Prerequisites:** .NET 11 SDK. Native binaries are included per RID (see [Novolis.Raylib.Native](https://github.com/novolis/novolis-raylib/blob/main/src/Novolis.Raylib.Native/README.md)).
 
 ## Choose an API
 

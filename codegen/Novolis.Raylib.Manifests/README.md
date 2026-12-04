@@ -14,7 +14,7 @@ C#-authoritative binding manifest fragments for `Novolis.Raylib` codegen (intero
 dotnet add package Novolis.Raylib.Manifests
 ```
 
-**Prerequisites:** [.NET 10 SDK](https://dotnet.microsoft.com/download) (`net10.0`), plus `Novolis.CodeGen.Bindings` (pulled transitively).
+**Prerequisites:** [.NET 11 SDK](https://dotnet.microsoft.com/download) (`net11.0`), plus `Novolis.CodeGen.Bindings` (pulled transitively).
 
 ## Quick start
 

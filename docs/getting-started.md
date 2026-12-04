@@ -1,6 +1,6 @@
 # Getting started with Novolis.Raylib
 
-Novolis.Raylib is a multi-package .NET 10 binding for [raylib](https://www.raylib.com/) 6 and raygui.
+Novolis.Raylib is a multi-package .NET 11 binding for [raylib](https://www.raylib.com/) 6 and raygui.
 
 ## Install
 

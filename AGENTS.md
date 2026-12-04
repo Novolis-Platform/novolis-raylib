@@ -4,7 +4,7 @@ Guidance for AI agents and contributors working in **novolis-raylib**.
 
 ## What this repo is
 
-Multi-package **.NET 10** bindings for [raylib](https://www.raylib.com/) 6.2 and raygui 5.0, published as NuGet packages under the `Novolis.Raylib.*` id prefix. Bindings are **manifest-driven**: C# fragments under `codegen/Novolis.Raylib.Manifests/` drive Roslyn codegen, while `codegen/pipeline/raylib6/versions.json` pins upstream sources. **Interop** (`*.g.cs` in `Novolis.Raylib.Bindings`) and **public API** (façades, `Hud`, `Gui` in `Novolis.Raylib.Runtime`) are generated. Hand-crafted shell/debug live in `Runtime/` beside generated code.
+Multi-package **.NET 11** bindings for [raylib](https://www.raylib.com/) 6.2 and raygui 5.0, published as NuGet packages under the `Novolis.Raylib.*` id prefix. Bindings are **manifest-driven**: C# fragments under `codegen/Novolis.Raylib.Manifests/` drive Roslyn codegen, while `codegen/pipeline/raylib6/versions.json` pins upstream sources. **Interop** (`*.g.cs` in `Novolis.Raylib.Bindings`) and **public API** (façades, `Hud`, `Gui` in `Novolis.Raylib.Runtime`) are generated. Hand-crafted shell/debug live in `Runtime/` beside generated code.
 
 **Consumer entry point:** `Novolis.Raylib` (meta package). Do not tell app authors to reference `Novolis.Raylib.Native` or `Novolis.Raylib.Abstractions` directly.
 
@@ -113,7 +113,7 @@ To add a raylib export: update the relevant C# manifest fragment (and façade fr
 
 ## Build and test
 
-**Prerequisites:** .NET 10 SDK. For native shim: CMake + platform toolchain (Windows CI uses MSVC).
+**Prerequisites:** .NET 11 SDK. For native shim: CMake + platform toolchain (Windows CI uses MSVC).
 
 ```bash
 # Fetch vendor headers/DLL (required before first build)
@@ -155,7 +155,7 @@ Pack shipping packages: `dotnet pack Novolis.Raylib.slnx -c Release -o artifacts
 
 ## Coding conventions
 
-- **TFM:** `net10.0`, `LangVersion=latest`, nullable enabled, **warnings as errors** (`Directory.Build.props`).
+- **TFM:** `net11.0`, `LangVersion=latest`, nullable enabled, **warnings as errors** (`Directory.Build.props`).
 - **Tests:** TUnit (`TestingPlatformDotnetTestSupport`), under `tests/`.
 - **Namespaces:** `Novolis.Raylib.*` (interop types in `Novolis.Raylib.Interop`, internal `Raylib6Native`).
 - **Bindings project:** `AllowUnsafeBlocks`, `DisableRuntimeMarshalling` — string interop uses UTF-8 marshalling; respect `interopPolicy` in manifests for `SuppressGCTransition`.
