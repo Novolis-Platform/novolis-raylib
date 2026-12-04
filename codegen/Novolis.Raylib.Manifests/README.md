@@ -47,5 +47,5 @@ Maintainers run the raylib pipeline (`Novolis.Raylib.Pipeline`) which consumes t
 
 ## Support
 
-Pre-release (`2026.1.*` on GitHub Packages). Manifest IDs and fingerprints are verified in CI (`step_03_verify_manifest`).
+Pre-release (`2027.0.*` on GitHub Packages). Manifest IDs and fingerprints are verified in CI (`step_03_verify_manifest`).
 
