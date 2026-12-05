@@ -69,21 +69,10 @@ public static class RaylibDebug
     }
 
     /// <summary>Enables programmatic debug automation (offscreen harness and capture).</summary>
-    public static void Start()
-    {
-        NativeOffscreenTestHarnessEnabled = true;
-        MemoryFramebufferCaptureEnabled = true;
-        RaylibDebugCaptureGate.ProgrammaticEnabled = true;
-    }
+    public static void Start() => RaylibDebugAutomation.Start();
 
     /// <summary>Disables programmatic debug automation and refreshes environment gates.</summary>
-    public static void Reset()
-    {
-        NativeOffscreenTestHarnessEnabled = false;
-        MemoryFramebufferCaptureEnabled = false;
-        RaylibDebugCaptureGate.ProgrammaticEnabled = false;
-        RefreshFromEnvironment();
-    }
+    public static void Reset() => RaylibDebugAutomation.Reset();
 
     internal static bool IsMemoryFramebufferCaptureRequested()
     {

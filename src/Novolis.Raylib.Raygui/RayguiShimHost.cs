@@ -51,7 +51,7 @@ public static class RayguiShimHost
                 throw new InvalidOperationException(_failureMessage);
             }
 
-            RayguiShimExports.ApplyDefaultGuiStyle();
+            RayguiDefaultGuiStyle.Apply();
             _state = StateReady;
         }
     }

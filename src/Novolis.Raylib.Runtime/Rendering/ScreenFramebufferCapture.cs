@@ -30,26 +30,7 @@ public static class ScreenFramebufferCapture
                 return false;
             }
 
-            var srcW = image.Width;
-            var srcH = image.Height;
-            var format = image.Format;
-            var bytesPerPixel = GetBytesPerPixel(format);
-            unsafe
-            {
-                var src = new ReadOnlySpan<byte>((void*)image.Data, srcW * srcH * bytesPerPixel);
-                for (var y = 0; y < height; y++)
-                {
-                    var srcY = MapSourceScanlineY(y, height, srcH);
-                    var dstRow = y * width * BytesPerRgbaPixel;
-                    for (var x = 0; x < width; x++)
-                    {
-                        var srcX = MapSourceColumnX(x, width, srcW);
-                        WriteRgbaPixel(rgba, dstRow + x * BytesPerRgbaPixel, src, srcW, srcH, bytesPerPixel, srcX, srcY);
-                    }
-                }
-            }
-
-            return true;
+            return ScreenFramebufferRgbaCopier.TryCopyImage(image, rgba, width, height);
         }
         finally
         {
@@ -87,13 +68,13 @@ public static class ScreenFramebufferCapture
         }
     }
 
-    private static int MapSourceScanlineY(int dstY, int dstH, int srcH) =>
+    internal static int MapSourceScanlineY(int dstY, int dstH, int srcH) =>
         (int)((long)dstY * srcH / System.Math.Max(1, dstH));
 
-    private static int MapSourceColumnX(int dstX, int dstW, int srcW) =>
+    internal static int MapSourceColumnX(int dstX, int dstW, int srcW) =>
         (int)((long)dstX * srcW / System.Math.Max(1, dstW));
 
-    private static int GetBytesPerPixel(int format) =>
+    internal static int GetBytesPerPixelForFormat(int format) =>
         format switch
         {
             PixelFormatR8G8B8A8 => BytesPerRgbaPixel,
@@ -101,23 +82,19 @@ public static class ScreenFramebufferCapture
             _ => BytesPerRgbaPixel,
         };
 
-    private static void WriteRgbaPixel(
+    internal static void WriteRgbaPixel(
         Span<byte> dst,
         int dstIndex,
         ReadOnlySpan<byte> src,
         int srcW,
-        int srcH,
         int bytesPerPixel,
         int x,
         int y)
     {
-        // Raylib Image scanlines are top-down; do not flip or Avalonia hosts render upside-down.
         var index = (y * srcW + x) * bytesPerPixel;
         if ((uint)index + (uint)(bytesPerPixel - 1) >= (uint)src.Length
             || (uint)dstIndex + 3 >= (uint)dst.Length)
-        {
             return;
-        }
 
         dst[dstIndex] = src[index];
         dst[dstIndex + 1] = src[index + 1];

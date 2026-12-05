@@ -7,11 +7,12 @@ public static class RaylibPresentationHooks
     private static Action? _onFramePresented;
 
     /// <summary>Registers a handler invoked on the render thread after each presented frame.</summary>
-    public static void Register(Action? onFramePresented, bool enabled)
-    {
-        _onFramePresented = onFramePresented;
-        _enabled = enabled && onFramePresented is not null;
-    }
+    public static void Register(Action? onFramePresented, bool enabled) =>
+        RaylibPresentationHookRegistry.Apply(onFramePresented, enabled);
+
+    internal static void SetHandler(Action? onFramePresented) => _onFramePresented = onFramePresented;
+
+    internal static void SetEnabled(bool enabled) => _enabled = enabled;
 
     /// <summary>Called from generated <c>Graphics.EndDrawing</c> after the native swap.</summary>
     public static void Notify()

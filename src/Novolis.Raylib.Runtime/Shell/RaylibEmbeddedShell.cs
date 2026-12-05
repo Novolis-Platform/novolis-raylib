@@ -38,48 +38,12 @@ public static class RaylibEmbeddedShell
 
         try
         {
-            if (options.HideWindow)
-            {
-                Window.SetConfigFlags(WindowStateFlags.Hidden | WindowStateFlags.Msaa4x);
-            }
-
-            Window.Init(width, height, options.WindowTitle);
-            if (!Window.IsReady())
-            {
-                throw new InvalidOperationException(
-                    "Raylib window is not ready (GLFW or display). Ensure a GPU driver is available.");
-            }
-
-            try
-            {
-                if (options.DisableExitKey)
-                {
-                    Window.SetExitKey((KeyboardKey)0);
-                }
-
-                Time.SetTargetFPS(System.Math.Clamp(options.TargetFps, 1, 240));
-
-                while (!cancellationToken.IsCancellationRequested)
-                {
-                    Graphics.BeginDrawing();
-                    var dt = Time.GetFrameTime();
-                    var sw = Window.GetScreenWidth();
-                    var sh = Window.GetScreenHeight();
-                    frameRenderer.OnFrame(dt, sw, sh);
-                    Graphics.EndDrawing();
-
-                    if (ScreenFramebufferCapture.TryCopyFramebufferToRgba(buffer, sw, sh))
-                    {
-                        onFrame(new RaylibEmbeddedFrame(buffer, sw, sh));
-                    }
-
-                    Window.PollInputEvents();
-                }
-            }
-            finally
-            {
-                Window.Close();
-            }
+            RaylibEmbeddedShellRunner.RunMainLoop(
+                options,
+                frameRenderer,
+                onFrame,
+                buffer,
+                cancellationToken);
         }
         finally
         {

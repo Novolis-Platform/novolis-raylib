@@ -3,7 +3,8 @@ using Novolis.Raylib.Interop;
 
 namespace Novolis.Raylib.Rendering;
 
-public static partial class Textures
+/// <summary>CPU RGBA upload helpers (not part of generated <see cref="Textures"/> partial).</summary>
+public static class TexturesRgbaLoader
 {
     private const int PixelFormatR8G8B8A8 = 7;
 
@@ -33,13 +34,11 @@ public static partial class Textures
         unsafe
         {
             fixed (byte* ptr = rgba)
-            {
                 RaylibCpuFrameNative.UpdateTexture(texture.Native, (nint)ptr);
-            }
         }
     }
 
-    private static class RaylibCpuFrameNative
+    static class RaylibCpuFrameNative
     {
         private const string RaylibDll = "raylib";
 
