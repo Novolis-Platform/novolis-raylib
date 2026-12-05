@@ -1,6 +1,3 @@
-using System.Runtime.InteropServices;
-using Novolis.Raylib.Interop;
-
 namespace Novolis.Raylib;
 
 /// <summary>
@@ -23,52 +20,27 @@ public static class RayguiShimHost
             return;
 
         lock (Gate)
-        {
-            if (_state == StateReady)
-                return;
-            if (_state == StateFailed)
-                throw new InvalidOperationException(_failureMessage);
-
-            var baseDir = AppContext.BaseDirectory;
-            var raylibPath = Path.Combine(baseDir, RaylibNativeLibraryName);
-            if (File.Exists(raylibPath))
-                NativeLibrary.TryLoad(raylibPath, out _);
-
-            var path = Path.Combine(baseDir, ShimLibraryName);
-            if (!NativeLibrary.TryLoad(path, out var module))
-            {
-                _failureMessage = BuildShimLoadFailureMessage(path, baseDir);
-                _state = StateFailed;
-                throw new InvalidOperationException(_failureMessage);
-            }
-
-            if (!RayguiShimExports.TryBindShim(module, out var bindError))
-            {
-                NativeLibrary.Free(module);
-                _failureMessage =
-                    $"Raygui shim export binding failed ({ShimLibraryName}): {bindError}. Regenerate interop and rebuild native with 'dotnet run --project codegen/Novolis.Raylib.Pipeline -- run maintainer'.";
-                _state = StateFailed;
-                throw new InvalidOperationException(_failureMessage);
-            }
-
-            RayguiDefaultGuiStyle.Apply();
-            _state = StateReady;
-        }
+            EnsureInitializedLocked();
     }
 
-    private static string BuildShimLoadFailureMessage(string shimPath, string baseDir)
+    private static void EnsureInitializedLocked()
     {
-        var fileName = Path.GetFileName(shimPath);
-        return $"Required raygui native shim was not loaded: expected '{fileName}' in '{baseDir}'. Run: dotnet run --project codegen/Novolis.Raylib.Pipeline -- run maintainer";
+        if (_state == StateReady)
+            return;
+        if (_state == StateFailed)
+            ThrowCachedFailure();
+
+        if (RayguiShimInitializer.TryInitialize(AppContext.BaseDirectory, out var failure))
+        {
+            _state = StateReady;
+            return;
+        }
+
+        _failureMessage = failure;
+        _state = StateFailed;
+        ThrowCachedFailure();
     }
 
-    private static string ShimLibraryName =>
-        OperatingSystem.IsWindows() ? "novolis_raygui.dll" :
-        OperatingSystem.IsMacOS() ? "libnovolis_raygui.dylib" :
-        "libnovolis_raygui.so";
-
-    private static string RaylibNativeLibraryName =>
-        OperatingSystem.IsWindows() ? "raylib.dll" :
-        OperatingSystem.IsMacOS() ? "libraylib.dylib" :
-        "libraylib.so";
+    private static void ThrowCachedFailure() =>
+        throw new InvalidOperationException(_failureMessage);
 }

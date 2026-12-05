@@ -243,14 +243,22 @@ public static unsafe class RayGuiControls
     private static bool TryEncodeUtf8NullTerminated(string label, Span<byte> utf8, out int written)
     {
         written = 0;
-        if (string.IsNullOrEmpty(label))
-        {
-            if (utf8.Length < 1)
-                return false;
-            utf8[0] = 0;
-            return true;
-        }
+        return string.IsNullOrEmpty(label)
+            ? TryEncodeUtf8Empty(utf8)
+            : TryEncodeUtf8Text(label, utf8, out written);
+    }
 
+    private static bool TryEncodeUtf8Empty(Span<byte> utf8)
+    {
+        if (utf8.Length < 1)
+            return false;
+        utf8[0] = 0;
+        return true;
+    }
+
+    private static bool TryEncodeUtf8Text(string label, Span<byte> utf8, out int written)
+    {
+        written = 0;
         var max = utf8.Length - 1;
         var count = Encoding.UTF8.GetBytes(label.AsSpan(), utf8[..max]);
         if (count >= max)
