@@ -31,6 +31,7 @@ Published docs: [https://novolis-platform.github.io/.github/novolis-raylib/](htt
 | `Novolis.Raylib.Raygui` |
 | `Novolis.Raylib.Raygui.Native` |
 | `Novolis.Raylib.Runtime` |
+| `Novolis.Raylib.Scene` |
 | `Novolis.Raylib.Testing` |
 
 ## More

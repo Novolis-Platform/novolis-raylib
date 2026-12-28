@@ -54,6 +54,7 @@
 | `Novolis.Raylib.Raygui` | `dotnet add package Novolis.Raylib.Raygui` | [README](https://github.com/Novolis-Platform/novolis-raylib/blob/main/src/Novolis.Raylib.Raygui/README.md) |
 | `Novolis.Raylib.Raygui.Native` | `dotnet add package Novolis.Raylib.Raygui.Native` | [README](https://github.com/Novolis-Platform/novolis-raylib/blob/main/src/Novolis.Raylib.Raygui.Native/README.md) |
 | `Novolis.Raylib.Runtime` | `dotnet add package Novolis.Raylib.Runtime` | [README](https://github.com/Novolis-Platform/novolis-raylib/blob/main/src/Novolis.Raylib.Runtime/README.md) |
+| `Novolis.Raylib.Scene` | `dotnet add package Novolis.Raylib.Scene` | [README](https://github.com/Novolis-Platform/novolis-raylib/blob/main/src/Novolis.Raylib.Scene/README.md) |
 | `Novolis.Raylib.Testing` | `dotnet add package Novolis.Raylib.Testing` | [README](https://github.com/Novolis-Platform/novolis-raylib/blob/main/src/Novolis.Raylib.Testing/README.md) |
 
 For NuGet.org and Visual Studio, the **embedded** README.md inside each package is authoritative.
@@ -90,6 +91,7 @@ flowchart TB
   native["Novolis.Raylib.Native<br/><i>DLLs only, no C#</i>"]
   testing["Novolis.Raylib.Testing<br/><i>test projects</i>"]
   capture["Novolis.Raylib.Capture<br/><i>optional</i>"]
+  scene["Novolis.Raylib.Scene<br/><i>optional GPU scenes</i>"]
 
   meta --> game
   meta --> hosting
@@ -104,6 +106,7 @@ flowchart TB
   abstractions --> native
   testing --> meta
   capture --> runtime
+  scene --> runtime
 ```
 
 | Package | Role | Depends on |
@@ -116,12 +119,19 @@ flowchart TB
 | **Novolis.Raylib.Abstractions** | Frame/shell contracts (transitive) | Native (assets) |
 | **Novolis.Raylib.Native** | `raylib`, ImGui, and trace binaries per RID (no managed code) | — |
 | **Novolis.Raylib.Capture** | Per-frame framebuffer streaming (`FrameCaptureSession`) | Runtime |
+| **Novolis.Raylib.Scene** | CAD-agnostic GPU meshes, lights, camera moves, stills and video | Runtime |
 | **Novolis.Raylib.Testing** | Offscreen harness, golden QA, deterministic clock (tests only) | Novolis.Raylib, Capture |
 
 **Optional capture** (not in the meta package):
 
 ```bash
 dotnet add package Novolis.Raylib.Capture
+```
+
+**Optional GPU scenes** (not in the meta package):
+
+```bash
+dotnet add package Novolis.Raylib.Scene
 ```
 
 **Native assets:** `Novolis.Raylib.Native` and `Novolis.Raylib.Raygui.Native` pack checked-in runtime assets. The maintainer pipeline refreshes those assets from the verified sources under `codegen/pipeline/raylib6/`; CI does not depend on ignored pipeline artifacts. That is separate from **`Novolis.Raylib.Bindings`**, which holds the C# interop.

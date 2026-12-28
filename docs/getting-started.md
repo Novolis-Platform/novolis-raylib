@@ -34,6 +34,7 @@ flowchart TB
 | Low-level control | `Graphics`, `World`, `Hud`, `Gui` | `novolis-dogfooding/apps/raylib/HelloRuntime` |
 | Automated tests | `Novolis.Raylib.Testing` | `novolis-dogfooding/apps/raylib/HelloTesting` |
 | Frame streaming / clips | `Novolis.Raylib.Capture` (optional) | `novolis-dogfooding/apps/raylib/HelloCapture` |
+| GPU meshes, lights, stills, camera moves | `Novolis.Raylib.Scene` (optional) | package README |
 | Full 3D cockpit demo | `Novolis.Raylib.Game` | `novolis-dogfooding/apps/raylib/XFighter` |
 
 Do **not** add direct package references to `Novolis.Raylib.Native` or `Novolis.Raylib.Abstractions` unless you extend the stack.

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="$(MSBuildThisFileDirectory)..\..\build\Novolis.Raylib.Packaging.props" />
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PackageId>Novolis.Raylib.Scene</PackageId>
+    <Description>CAD-agnostic GPU scene renderer for Raylib: meshes, materials, lights, camera moves, offscreen stills, and video.</Description>
+    <IsPackable>true</IsPackable>
+    <RootNamespace>Novolis.Raylib.Scene</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Novolis.Raylib.Runtime\Novolis.Raylib.Runtime.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Novolis.Raylib.Scene.Unit" />
+  </ItemGroup>
+</Project>
