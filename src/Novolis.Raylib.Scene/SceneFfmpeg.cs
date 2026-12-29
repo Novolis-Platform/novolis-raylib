@@ -11,7 +11,22 @@ internal static class SceneFfmpeg
 
     internal static string Executable => cachedPath ??= Find() ?? "ffmpeg";
 
-    internal static string Codec => cachedCodec ??= SelectCodec(Executable);
+    internal static string Codec => cachedCodec ??= LoadOrSelectCodec(Executable);
+
+    internal static void ForgetCodec()
+    {
+        cachedCodec = null;
+        try
+        {
+            var path = CachePath();
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+        catch (Exception)
+        {
+            /* cache is optional */
+        }
+    }
 
     internal static IReadOnlyList<string> CodecArguments(string codec) => codec switch
     {
@@ -48,6 +63,71 @@ internal static class SceneFfmpeg
         }
 
         return "libx264";
+    }
+
+    internal static string LoadOrSelectCodec(string ffmpeg)
+    {
+        if (TryReadCache(ffmpeg, out var cached))
+            return cached;
+        var codec = SelectCodec(ffmpeg);
+        WriteCache(ffmpeg, codec);
+        return codec;
+    }
+
+    internal static bool TryReadCache(string ffmpeg, out string codec)
+    {
+        codec = "";
+        try
+        {
+            var path = CachePath();
+            if (!File.Exists(path))
+                return false;
+            var lines = File.ReadAllLines(path);
+            if (lines.Length < 3)
+                return false;
+            if (!string.Equals(lines[0], ffmpeg, StringComparison.OrdinalIgnoreCase))
+                return false;
+            if (!string.Equals(lines[1], Stamp(ffmpeg), StringComparison.Ordinal))
+                return false;
+            if (string.IsNullOrWhiteSpace(lines[2]))
+                return false;
+            codec = lines[2].Trim();
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    static void WriteCache(string ffmpeg, string codec)
+    {
+        try
+        {
+            var path = CachePath();
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllLines(path, [ffmpeg, Stamp(ffmpeg), codec]);
+        }
+        catch (Exception)
+        {
+            /* cache is optional */
+        }
+    }
+
+    static string CachePath() =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Novolis", "Raylib.Scene", "h264-encoder.txt");
+
+    static string Stamp(string ffmpeg)
+    {
+        try
+        {
+            return File.Exists(ffmpeg) ? File.GetLastWriteTimeUtc(ffmpeg).Ticks.ToString() : "path";
+        }
+        catch (Exception)
+        {
+            return "path";
+        }
     }
 
     static bool Probe(string ffmpeg, string codec)
@@ -89,19 +169,21 @@ internal static class SceneFfmpeg
     {
         var info = StartInfo(file, args);
         using var process = Process.Start(info) ?? throw new IOException("Unable to start " + file);
-        var stdout = process.StandardOutput.ReadToEnd();
-        var stderr = process.StandardError.ReadToEnd();
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
         process.WaitForExit();
-        return stdout + stderr;
+        return stdout.GetAwaiter().GetResult() + stderr.GetAwaiter().GetResult();
     }
 
     static int RunExit(string file, IReadOnlyList<string> args)
     {
         var info = StartInfo(file, args);
         using var process = Process.Start(info) ?? throw new IOException("Unable to start " + file);
-        process.StandardOutput.ReadToEnd();
-        process.StandardError.ReadToEnd();
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
         process.WaitForExit();
+        _ = stdout.GetAwaiter().GetResult();
+        _ = stderr.GetAwaiter().GetResult();
         return process.ExitCode;
     }
 

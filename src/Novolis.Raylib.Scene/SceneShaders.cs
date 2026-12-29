@@ -213,17 +213,18 @@ internal static class SceneShaders
         #version 330 core
         uniform sampler2D frame;
         uniform int frameHeight;
-        out vec2 chroma;
+        out float chroma;
         vec3 tap(ivec2 p){return texelFetch(frame,p,0).rgb;}
         void main(){
-            ivec2 cell=ivec2(gl_FragCoord.xy);
-            int x=cell.x*2;
-            int yTop=frameHeight-1-cell.y*2;
-            vec3 rgb=.25*(tap(ivec2(x,yTop))+tap(ivec2(x+1,yTop))+tap(ivec2(x,yTop-1))+tap(ivec2(x+1,yTop-1)));
+            int x=int(gl_FragCoord.x);
+            int cellX=x/2;
+            int cellY=int(gl_FragCoord.y)-frameHeight;
+            int yTop=frameHeight-1-cellY*2;
+            vec3 rgb=.25*(tap(ivec2(cellX*2,yTop))+tap(ivec2(cellX*2+1,yTop))+tap(ivec2(cellX*2,yTop-1))+tap(ivec2(cellX*2+1,yTop-1)));
             float y=dot(rgb,vec3(.2126,.7152,.0722));
             float cb=(rgb.b-y)/1.8556;
             float cr=(rgb.r-y)/1.5748;
-            chroma=vec2((128.+224.*cb)/255.,(128.+224.*cr)/255.);
+            chroma=((x&1)==0?(128.+224.*cb):(128.+224.*cr))/255.;
         }
         """;
 }

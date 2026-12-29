@@ -44,4 +44,10 @@ public class SceneFfmpegTests
         await Assert.That(args).Contains("libx264");
         await Assert.That(args).Contains("-crf");
     }
+
+    [Test]
+    public async Task TryReadCache_rejects_a_missing_or_mismatched_stamp()
+    {
+        await Assert.That(SceneFfmpeg.TryReadCache("ffmpeg-missing-for-cache-test", out _)).IsFalse();
+    }
 }

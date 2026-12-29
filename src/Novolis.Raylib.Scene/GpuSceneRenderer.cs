@@ -22,7 +22,7 @@ public sealed unsafe class GpuSceneRenderer : IDisposable
     readonly SceneLight[] lights;
     readonly Dictionary<string, uint> textures = new(StringComparer.OrdinalIgnoreCase);
     uint shadows, irradiance;
-    uint nv12Luma, nv12Chroma, lumaFrame, chromaFrame;
+    uint nv12Luma, nv12Chroma, nv12Frame;
     readonly uint[] videoPack = new uint[2];
     int videoInFlight, videoOldest;
     bool videoReady, disposed;
@@ -162,14 +162,11 @@ public sealed unsafe class GpuSceneRenderer : IDisposable
         int slot = (videoOldest + videoInFlight) & 1;
         gl.PixelStorei(Gl.PackAlignment, 1);
         gl.BindBuffer(Gl.PixelPackBuffer, videoPack[slot]);
-        gl.BindFramebuffer(Gl.ReadFramebuffer, lumaFrame);
-        gl.ReadPixels(0, 0, width, height, Gl.Red, Gl.UnsignedByte, null);
-        gl.BindFramebuffer(Gl.ReadFramebuffer, chromaFrame);
-        gl.ReadPixels(0, 0, width / 2, height / 2, Gl.Rg, Gl.UnsignedByte, (void*)(width * height));
+        gl.BindFramebuffer(Gl.ReadFramebuffer, nv12Frame);
+        gl.ReadPixels(0, 0, width, height + height / 2, Gl.Red, Gl.UnsignedByte, null);
         gl.BindBuffer(Gl.PixelPackBuffer, 0);
         gl.PixelStorei(Gl.PackAlignment, 4);
         videoInFlight++;
-        gl.Check();
     }
 
     /// <summary>Copy the oldest queued NV12 frame. Blocks until that readback finishes.</summary>
@@ -197,7 +194,6 @@ public sealed unsafe class GpuSceneRenderer : IDisposable
 
         videoOldest ^= 1;
         videoInFlight--;
-        gl.Check();
     }
 
     void RenderFrame(SceneCamera view, bool enhanced)
@@ -286,8 +282,7 @@ public sealed unsafe class GpuSceneRenderer : IDisposable
 
         nv12Luma = gl.Compile(SceneShaders.Screen, SceneShaders.Nv12Luma);
         nv12Chroma = gl.Compile(SceneShaders.Screen, SceneShaders.Nv12Chroma);
-        _ = CreatePlane(Gl.R8, width, height, out lumaFrame);
-        _ = CreatePlane(Gl.Rg8, width / 2, height / 2, out chromaFrame);
+        _ = CreatePlane(Gl.R8, width, height + height / 2, out nv12Frame);
         int bytes = Nv12FrameBytes;
         for (int i = 0; i < videoPack.Length; i++)
         {
@@ -322,18 +317,17 @@ public sealed unsafe class GpuSceneRenderer : IDisposable
         gl.Disable(Gl.DepthTest);
         gl.ActiveTexture(Gl.Texture0);
         gl.BindTexture(Gl.Texture2D, readbackColor);
+        gl.BindFramebuffer(Gl.Framebuffer, nv12Frame);
         gl.UseProgram(nv12Luma);
         gl.Uniform1i(gl.Uniform(nv12Luma, "frame"), 0);
         gl.Uniform1i(gl.Uniform(nv12Luma, "frameHeight"), height);
-        gl.BindFramebuffer(Gl.Framebuffer, lumaFrame);
         gl.Viewport(0, 0, width, height);
         gl.DrawArrays(Gl.Triangles, 0, 3);
 
         gl.UseProgram(nv12Chroma);
         gl.Uniform1i(gl.Uniform(nv12Chroma, "frame"), 0);
         gl.Uniform1i(gl.Uniform(nv12Chroma, "frameHeight"), height);
-        gl.BindFramebuffer(Gl.Framebuffer, chromaFrame);
-        gl.Viewport(0, 0, width / 2, height / 2);
+        gl.Viewport(0, height, width, height / 2);
         gl.DrawArrays(Gl.Triangles, 0, 3);
     }
 

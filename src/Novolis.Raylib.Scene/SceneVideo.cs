@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 
 namespace Novolis.Raylib.Scene;
@@ -35,21 +36,25 @@ public static class SceneVideo
         if ((renderer.Width & 1) != 0 || (renderer.Height & 1) != 0)
             throw new ArgumentException("Video capture needs even width and height.", nameof(renderer));
 
-        using var encoder = new Encoder(renderer, output, fps);
-        var nv12 = new byte[renderer.Nv12FrameBytes];
-        for (int i = 0; i < frames; i++)
+        using var encoder = Encoder.Start(renderer, output, fps);
+        int bytes = renderer.Nv12FrameBytes;
+        renderer.QueueNv12(camera(0));
+        for (int i = 1; i < frames; i++)
         {
             cancellation.ThrowIfCancellationRequested();
             renderer.QueueNv12(camera(i));
-            if (i == 0)
-                continue;
-            renderer.ReadNv12(nv12);
-            encoder.Write(nv12);
+            Submit(renderer, encoder, bytes);
         }
 
-        renderer.ReadNv12(nv12);
-        encoder.Write(nv12);
+        Submit(renderer, encoder, bytes);
         encoder.Finish();
+    }
+
+    static void Submit(GpuSceneRenderer renderer, Encoder encoder, int bytes)
+    {
+        var nv12 = encoder.Rent(bytes);
+        renderer.ReadNv12(nv12);
+        encoder.Submit(nv12);
     }
 
     sealed class Encoder : IDisposable
@@ -59,12 +64,16 @@ public static class SceneVideo
         readonly Stream stream;
         readonly Task drain;
         readonly StringBuilderHolder errors = new();
+        readonly BlockingCollection<byte[]> pending = new(boundedCapacity: 2);
+        readonly ConcurrentBag<byte[]> pool = [];
+        readonly Thread writer;
+        Exception? writerError;
+        bool finished;
 
-        public Encoder(GpuSceneRenderer renderer, string output, int fps)
+        Encoder(GpuSceneRenderer renderer, string output, int fps, string codec)
         {
             path = Path.GetFullPath(output);
             temp = path + "." + Guid.NewGuid().ToString("N") + ".mp4";
-            var codec = SceneFfmpeg.Codec;
             var info = new ProcessStartInfo(SceneFfmpeg.Executable)
             {
                 UseShellExecute = false,
@@ -89,28 +98,90 @@ public static class SceneVideo
             encoder = Process.Start(info) ?? throw new IOException("Unable to start ffmpeg");
             stream = encoder.StandardInput.BaseStream;
             drain = DrainAsync(encoder.StandardError, errors);
+            writer = new Thread(WriteLoop)
+            {
+                IsBackground = true,
+                Name = "SceneVideo.Encoder",
+            };
+            writer.Start();
         }
 
-        public void Write(byte[] data) => stream.Write(data);
+        public static Encoder Start(GpuSceneRenderer renderer, string output, int fps)
+        {
+            var codec = SceneFfmpeg.Codec;
+            try
+            {
+                var encoder = new Encoder(renderer, output, fps, codec);
+                if (!encoder.encoder.HasExited)
+                    return encoder;
+                encoder.Dispose();
+            }
+            catch (Exception) when (codec != "libx264")
+            {
+                /* retry with software encode */
+            }
+
+            if (codec != "libx264")
+            {
+                SceneFfmpeg.ForgetCodec();
+                return new Encoder(renderer, output, fps, "libx264");
+            }
+
+            throw new IOException("Unable to start ffmpeg");
+        }
+
+        public byte[] Rent(int bytes)
+        {
+            ThrowIfWriterFailed();
+            return pool.TryTake(out var buffer) && buffer.Length == bytes
+                ? buffer
+                : GC.AllocateArray<byte>(bytes, pinned: true);
+        }
+
+        public void Submit(byte[] nv12)
+        {
+            ThrowIfWriterFailed();
+            pending.Add(nv12);
+        }
+
+        public void WriteLoop()
+        {
+            try
+            {
+                foreach (var frame in pending.GetConsumingEnumerable())
+                {
+                    if (encoder.HasExited)
+                        throw new IOException(EncoderExitMessage());
+                    stream.Write(frame, 0, frame.Length);
+                    pool.Add(frame);
+                }
+            }
+            catch (Exception ex)
+            {
+                writerError = ex;
+            }
+        }
 
         public void Finish()
         {
+            pending.CompleteAdding();
+            writer.Join();
+            ThrowIfWriterFailed();
             stream.Close();
             encoder.WaitForExit();
             drain.Wait(TimeSpan.FromSeconds(5));
             if (encoder.ExitCode != 0)
-            {
-                var detail = errors.Text.Trim();
-                throw new IOException(detail.Length == 0
-                    ? $"ffmpeg exited with {encoder.ExitCode}"
-                    : $"ffmpeg exited with {encoder.ExitCode}: {detail}");
-            }
-
+                throw new IOException(EncoderExitMessage());
             File.Move(temp, path, true);
+            finished = true;
         }
 
         public void Dispose()
         {
+            if (!pending.IsAddingCompleted)
+                pending.CompleteAdding();
+            if (writer.IsAlive)
+                writer.Join(TimeSpan.FromSeconds(2));
             if (!encoder.HasExited)
             {
                 encoder.Kill();
@@ -119,8 +190,25 @@ public static class SceneVideo
 
             stream.Dispose();
             encoder.Dispose();
-            if (File.Exists(temp))
+            pending.Dispose();
+            if (!finished && File.Exists(temp))
                 File.Delete(temp);
+        }
+
+        void ThrowIfWriterFailed()
+        {
+            if (writerError is not null)
+                throw new IOException("ffmpeg write failed", writerError);
+            if (encoder.HasExited && encoder.ExitCode != 0)
+                throw new IOException(EncoderExitMessage());
+        }
+
+        string EncoderExitMessage()
+        {
+            var detail = errors.Text.Trim();
+            return detail.Length == 0
+                ? $"ffmpeg exited with {encoder.ExitCode}"
+                : $"ffmpeg exited with {encoder.ExitCode}: {detail}";
         }
 
         static async Task DrainAsync(StreamReader reader, StringBuilderHolder holder)
