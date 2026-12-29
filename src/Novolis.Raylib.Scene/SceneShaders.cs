@@ -195,4 +195,35 @@ internal static class SceneShaders
         #version 330 core
         void main(){}
         """;
+
+    internal const string Nv12Luma = """
+        #version 330 core
+        uniform sampler2D frame;
+        uniform int frameHeight;
+        out float luma;
+        void main(){
+            ivec2 src=ivec2(int(gl_FragCoord.x),frameHeight-1-int(gl_FragCoord.y));
+            vec3 rgb=texelFetch(frame,src,0).rgb;
+            float y=dot(rgb,vec3(.2126,.7152,.0722));
+            luma=(16.+219.*y)/255.;
+        }
+        """;
+
+    internal const string Nv12Chroma = """
+        #version 330 core
+        uniform sampler2D frame;
+        uniform int frameHeight;
+        out vec2 chroma;
+        vec3 tap(ivec2 p){return texelFetch(frame,p,0).rgb;}
+        void main(){
+            ivec2 cell=ivec2(gl_FragCoord.xy);
+            int x=cell.x*2;
+            int yTop=frameHeight-1-cell.y*2;
+            vec3 rgb=.25*(tap(ivec2(x,yTop))+tap(ivec2(x+1,yTop))+tap(ivec2(x,yTop-1))+tap(ivec2(x+1,yTop-1)));
+            float y=dot(rgb,vec3(.2126,.7152,.0722));
+            float cb=(rgb.b-y)/1.8556;
+            float cr=(rgb.r-y)/1.5748;
+            chroma=vec2((128.+224.*cb)/255.,(128.+224.*cr)/255.);
+        }
+        """;
 }

@@ -16,13 +16,16 @@ public sealed unsafe class GpuSceneRenderer : IDisposable
     readonly Gl gl;
     readonly int scale;
     readonly int width, height;
-    readonly uint geometry, composite, framebuffer, resolve, readback, array, buffer;
+    readonly uint geometry, composite, framebuffer, resolve, readback, readbackColor, array, buffer;
     readonly uint[] targets = new uint[5];
     readonly List<(uint texture, int first, uint count)> batches = [];
     readonly SceneLight[] lights;
     readonly Dictionary<string, uint> textures = new(StringComparer.OrdinalIgnoreCase);
     uint shadows, irradiance;
-    bool disposed;
+    uint nv12Luma, nv12Chroma, lumaFrame, chromaFrame;
+    readonly uint[] videoPack = new uint[2];
+    int videoInFlight, videoOldest;
+    bool videoReady, disposed;
 
     /// <summary>Upload geometry and bake lighting once. Dimensions are output pixels.</summary>
     public GpuSceneRenderer(SceneDocument scene, string textureFolder, int width, int height, int scale = 1)
@@ -63,10 +66,12 @@ public sealed unsafe class GpuSceneRenderer : IDisposable
 
             readback = gl.GenFramebuffer();
             gl.BindFramebuffer(Gl.Framebuffer, readback);
-            var output = gl.GenRenderbuffer();
-            gl.BindRenderbuffer(Gl.Renderbuffer, output);
-            gl.RenderbufferStorage(Gl.Renderbuffer, Gl.Rgba8, width, height);
-            gl.FramebufferRenderbuffer(Gl.Framebuffer, Gl.ColorAttachment0, Gl.Renderbuffer, output);
+            readbackColor = gl.GenTexture();
+            gl.BindTexture(Gl.Texture2D, readbackColor);
+            gl.TexImage2D(Gl.Texture2D, 0, (int)Gl.Rgba8, width, height, 0, Gl.Rgba, Gl.UnsignedByte, null);
+            gl.TexParameteri(Gl.Texture2D, Gl.TextureMinFilter, (int)Gl.Nearest);
+            gl.TexParameteri(Gl.Texture2D, Gl.TextureMagFilter, (int)Gl.Nearest);
+            gl.FramebufferTexture2D(Gl.Framebuffer, Gl.ColorAttachment0, Gl.Texture2D, readbackColor, 0);
             if (gl.CheckFramebufferStatus(Gl.Framebuffer) != Gl.FramebufferComplete)
                 throw new InvalidOperationException("Incomplete capture framebuffer");
 
@@ -122,6 +127,9 @@ public sealed unsafe class GpuSceneRenderer : IDisposable
     /// <summary>Output height in pixels.</summary>
     public int Height => height;
 
+    /// <summary>Bytes in one top-down NV12 video frame.</summary>
+    public int Nv12FrameBytes => checked(width * height * 3 / 2);
+
     /// <summary>Capture one complete frame in bottom-up RGBA order.</summary>
     public void Draw(SceneCamera view, Span<byte> pixels, bool enhanced = true)
     {
@@ -130,6 +138,70 @@ public sealed unsafe class GpuSceneRenderer : IDisposable
         if (pixels.Length != checked(width * height * 4))
             throw new ArgumentException("Expected RGBA buffer", nameof(pixels));
 
+        RenderFrame(view, enhanced);
+        gl.BindBuffer(Gl.PixelPackBuffer, 0);
+        gl.BindFramebuffer(Gl.ReadFramebuffer, readback);
+        fixed (byte* p = pixels)
+            gl.ReadPixels(0, 0, width, height, Gl.Rgba, Gl.UnsignedByte, p);
+        gl.Check();
+    }
+
+    /// <summary>Render one frame and start GPU NV12 readback. At most two frames may be in flight.</summary>
+    public void QueueNv12(SceneCamera view, bool enhanced = true)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        ArgumentNullException.ThrowIfNull(view);
+        if ((width & 1) != 0 || (height & 1) != 0)
+            throw new InvalidOperationException("NV12 capture needs even width and height.");
+        if (videoInFlight == 2)
+            throw new InvalidOperationException("Read the oldest NV12 frame before queueing another.");
+
+        EnsureVideo();
+        RenderFrame(view, enhanced);
+        ConvertNv12();
+        int slot = (videoOldest + videoInFlight) & 1;
+        gl.PixelStorei(Gl.PackAlignment, 1);
+        gl.BindBuffer(Gl.PixelPackBuffer, videoPack[slot]);
+        gl.BindFramebuffer(Gl.ReadFramebuffer, lumaFrame);
+        gl.ReadPixels(0, 0, width, height, Gl.Red, Gl.UnsignedByte, null);
+        gl.BindFramebuffer(Gl.ReadFramebuffer, chromaFrame);
+        gl.ReadPixels(0, 0, width / 2, height / 2, Gl.Rg, Gl.UnsignedByte, (void*)(width * height));
+        gl.BindBuffer(Gl.PixelPackBuffer, 0);
+        gl.PixelStorei(Gl.PackAlignment, 4);
+        videoInFlight++;
+        gl.Check();
+    }
+
+    /// <summary>Copy the oldest queued NV12 frame. Blocks until that readback finishes.</summary>
+    public void ReadNv12(Span<byte> nv12)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (nv12.Length != Nv12FrameBytes)
+            throw new ArgumentException("Expected NV12 buffer", nameof(nv12));
+        if (videoInFlight == 0)
+            throw new InvalidOperationException("No NV12 frame is queued.");
+
+        gl.BindBuffer(Gl.PixelPackBuffer, videoPack[videoOldest]);
+        void* mapped = gl.MapBuffer(Gl.PixelPackBuffer, Gl.ReadOnly);
+        if (mapped == null)
+            throw new InvalidOperationException("NV12 readback map failed");
+        try
+        {
+            new ReadOnlySpan<byte>(mapped, nv12.Length).CopyTo(nv12);
+        }
+        finally
+        {
+            gl.UnmapBuffer(Gl.PixelPackBuffer);
+            gl.BindBuffer(Gl.PixelPackBuffer, 0);
+        }
+
+        videoOldest ^= 1;
+        videoInFlight--;
+        gl.Check();
+    }
+
+    void RenderFrame(SceneCamera view, bool enhanced)
+    {
         var forward = Vector3.Normalize(view.Target - view.Eye);
         var right = Vector3.Normalize(Vector3.Cross(view.Up, forward));
         if (!float.IsFinite(right.X) || view.LensMm <= 0)
@@ -205,10 +277,64 @@ public sealed unsafe class GpuSceneRenderer : IDisposable
         gl.DrawArrays(Gl.Triangles, 0, 3);
         gl.BindFramebuffer(Gl.DrawFramebuffer, readback);
         gl.BlitFramebuffer(0, 0, drawWidth, drawHeight, 0, 0, width, height, Gl.ColorBufferBit, Gl.Linear);
-        gl.BindFramebuffer(Gl.ReadFramebuffer, readback);
-        fixed (byte* p = pixels)
-            gl.ReadPixels(0, 0, width, height, Gl.Rgba, Gl.UnsignedByte, p);
+    }
+
+    void EnsureVideo()
+    {
+        if (videoReady)
+            return;
+
+        nv12Luma = gl.Compile(SceneShaders.Screen, SceneShaders.Nv12Luma);
+        nv12Chroma = gl.Compile(SceneShaders.Screen, SceneShaders.Nv12Chroma);
+        _ = CreatePlane(Gl.R8, width, height, out lumaFrame);
+        _ = CreatePlane(Gl.Rg8, width / 2, height / 2, out chromaFrame);
+        int bytes = Nv12FrameBytes;
+        for (int i = 0; i < videoPack.Length; i++)
+        {
+            videoPack[i] = gl.GenBuffer();
+            gl.BindBuffer(Gl.PixelPackBuffer, videoPack[i]);
+            gl.BufferData(Gl.PixelPackBuffer, bytes, null, Gl.StreamRead);
+        }
+
+        gl.BindBuffer(Gl.PixelPackBuffer, 0);
+        videoReady = true;
         gl.Check();
+    }
+
+    uint CreatePlane(uint format, int planeWidth, int planeHeight, out uint frame)
+    {
+        uint texture = gl.GenTexture();
+        gl.BindTexture(Gl.Texture2D, texture);
+        uint layout = format == Gl.R8 ? Gl.Red : Gl.Rg;
+        gl.TexImage2D(Gl.Texture2D, 0, (int)format, planeWidth, planeHeight, 0, layout, Gl.UnsignedByte, null);
+        gl.TexParameteri(Gl.Texture2D, Gl.TextureMinFilter, (int)Gl.Nearest);
+        gl.TexParameteri(Gl.Texture2D, Gl.TextureMagFilter, (int)Gl.Nearest);
+        frame = gl.GenFramebuffer();
+        gl.BindFramebuffer(Gl.Framebuffer, frame);
+        gl.FramebufferTexture2D(Gl.Framebuffer, Gl.ColorAttachment0, Gl.Texture2D, texture, 0);
+        if (gl.CheckFramebufferStatus(Gl.Framebuffer) != Gl.FramebufferComplete)
+            throw new InvalidOperationException("Incomplete NV12 framebuffer");
+        return texture;
+    }
+
+    void ConvertNv12()
+    {
+        gl.Disable(Gl.DepthTest);
+        gl.ActiveTexture(Gl.Texture0);
+        gl.BindTexture(Gl.Texture2D, readbackColor);
+        gl.UseProgram(nv12Luma);
+        gl.Uniform1i(gl.Uniform(nv12Luma, "frame"), 0);
+        gl.Uniform1i(gl.Uniform(nv12Luma, "frameHeight"), height);
+        gl.BindFramebuffer(Gl.Framebuffer, lumaFrame);
+        gl.Viewport(0, 0, width, height);
+        gl.DrawArrays(Gl.Triangles, 0, 3);
+
+        gl.UseProgram(nv12Chroma);
+        gl.Uniform1i(gl.Uniform(nv12Chroma, "frame"), 0);
+        gl.Uniform1i(gl.Uniform(nv12Chroma, "frameHeight"), height);
+        gl.BindFramebuffer(Gl.Framebuffer, chromaFrame);
+        gl.Viewport(0, 0, width / 2, height / 2);
+        gl.DrawArrays(Gl.Triangles, 0, 3);
     }
 
     /// <summary>Closing the owned context releases all of its GPU objects.</summary>
