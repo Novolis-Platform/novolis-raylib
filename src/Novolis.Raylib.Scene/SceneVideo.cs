@@ -36,6 +36,22 @@ public static class SceneVideo
         if ((renderer.Width & 1) != 0 || (renderer.Height & 1) != 0)
             throw new ArgumentException("Video capture needs even width and height.", nameof(renderer));
 
+        using var gpu = NvencEncoder.TryStart(renderer, output, fps);
+        if (gpu is not null)
+        {
+            for (int i = 0; i < frames; i++)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                renderer.DrawNv12(camera(i));
+                int slot = gpu.Acquire();
+                gpu.Copy(renderer.Nv12Texture, slot);
+                gpu.Submit(slot);
+            }
+
+            gpu.Finish();
+            return;
+        }
+
         using var encoder = Encoder.Start(renderer, output, fps);
         int bytes = renderer.Nv12FrameBytes;
         renderer.QueueNv12(camera(0));
@@ -55,6 +71,182 @@ public static class SceneVideo
         var nv12 = encoder.Rent(bytes);
         renderer.ReadNv12(nv12);
         encoder.Submit(nv12);
+    }
+
+    sealed class NvencEncoder : IDisposable
+    {
+        readonly string path, temp;
+        readonly Process muxer;
+        readonly Stream stream;
+        readonly Task drain;
+        readonly StringBuilderHolder errors = new();
+        readonly SceneNvenc.Session session;
+        readonly BlockingCollection<int> pending = new(boundedCapacity: 2);
+        readonly BlockingCollection<int> free = new(new ConcurrentQueue<int>([0, 1]));
+        readonly Thread writer;
+        Exception? writerError;
+        bool finished;
+
+        NvencEncoder(GpuSceneRenderer renderer, string output, int fps, SceneNvenc.Session session)
+        {
+            this.session = session;
+            path = Path.GetFullPath(output);
+            temp = path + "." + Guid.NewGuid().ToString("N") + ".mp4";
+            var info = new ProcessStartInfo(SceneFfmpeg.Executable)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+                RedirectStandardError = true,
+            };
+            foreach (var arg in new[]
+                     {
+                         "-loglevel", "error", "-f", "h264",
+                         "-framerate", fps.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                         "-i", "pipe:0", "-c", "copy", "-movflags", "+faststart", temp,
+                     })
+                info.ArgumentList.Add(arg);
+
+            muxer = Process.Start(info) ?? throw new IOException("Unable to start ffmpeg");
+            stream = muxer.StandardInput.BaseStream;
+            drain = DrainAsync(muxer.StandardError, errors);
+            writer = new Thread(WriteLoop)
+            {
+                IsBackground = true,
+                Name = "SceneVideo.Nvenc",
+            };
+            writer.Start();
+        }
+
+        public static NvencEncoder? TryStart(GpuSceneRenderer renderer, string output, int fps)
+        {
+            var session = SceneNvenc.TryOpen(renderer.Width, renderer.Height, fps);
+            if (session is null)
+                return null;
+
+            try
+            {
+                var encoder = new NvencEncoder(renderer, output, fps, session);
+                if (!encoder.muxer.HasExited)
+                    return encoder;
+                encoder.Dispose();
+            }
+            catch (Exception)
+            {
+                session.Dispose();
+            }
+
+            return null;
+        }
+
+        public int Acquire()
+        {
+            while (true)
+            {
+                ThrowIfWriterFailed();
+                if (free.TryTake(out int slot, 50))
+                    return slot;
+            }
+        }
+
+        public void Copy(uint texture, int slot) => session.Copy(texture, slot);
+
+        public void Submit(int slot)
+        {
+            ThrowIfWriterFailed();
+            pending.Add(slot);
+        }
+
+        public void Finish()
+        {
+            pending.CompleteAdding();
+            writer.Join();
+            ThrowIfWriterFailed();
+            var packet = session.Flush();
+            if (packet.Length > 0)
+                stream.Write(packet);
+            stream.Close();
+            muxer.WaitForExit();
+            drain.Wait(TimeSpan.FromSeconds(5));
+            if (muxer.ExitCode != 0)
+                throw new IOException(MuxerExitMessage());
+            File.Move(temp, path, true);
+            finished = true;
+        }
+
+        void WriteLoop()
+        {
+            try
+            {
+                foreach (int slot in pending.GetConsumingEnumerable())
+                {
+                    if (muxer.HasExited)
+                        throw new IOException(MuxerExitMessage());
+                    var packet = session.Encode(slot);
+                    if (packet.Length > 0)
+                        stream.Write(packet);
+                    free.Add(slot);
+                }
+            }
+            catch (Exception ex)
+            {
+                writerError = ex;
+            }
+        }
+
+        public void Dispose()
+        {
+            if (!pending.IsAddingCompleted)
+                pending.CompleteAdding();
+            if (writer.IsAlive)
+                writer.Join(TimeSpan.FromSeconds(2));
+            session.Dispose();
+            if (!muxer.HasExited)
+            {
+                muxer.Kill();
+                muxer.WaitForExit();
+            }
+
+            stream.Dispose();
+            muxer.Dispose();
+            pending.Dispose();
+            free.Dispose();
+            if (!finished && File.Exists(temp))
+                File.Delete(temp);
+        }
+
+        void ThrowIfWriterFailed()
+        {
+            if (writerError is not null)
+                throw new IOException("NVENC write failed", writerError);
+            if (muxer.HasExited && muxer.ExitCode != 0)
+                throw new IOException(MuxerExitMessage());
+        }
+
+        string MuxerExitMessage()
+        {
+            var detail = errors.Text.Trim();
+            return detail.Length == 0
+                ? $"ffmpeg exited with {muxer.ExitCode}"
+                : $"ffmpeg exited with {muxer.ExitCode}: {detail}";
+        }
+
+        static async Task DrainAsync(StreamReader reader, StringBuilderHolder holder)
+        {
+            try
+            {
+                holder.Text = await reader.ReadToEndAsync().ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                /* muxer already exited */
+            }
+        }
+
+        sealed class StringBuilderHolder
+        {
+            public string Text = "";
+        }
     }
 
     sealed class Encoder : IDisposable

@@ -86,6 +86,7 @@ internal sealed unsafe class Gl : IDisposable
         Clear = (delegate* unmanaged<uint, void>)Proc("glClear");
         ClearColor = (delegate* unmanaged<float, float, float, float, void>)Proc("glClearColor");
         Finish = (delegate* unmanaged<void>)Proc("glFinish");
+        Flush = (delegate* unmanaged<void>)Proc("glFlush");
         CreateShader = (delegate* unmanaged<uint, uint>)Proc("glCreateShader");
         ShaderSource = (delegate* unmanaged<uint, int, byte**, int*, void>)Proc("glShaderSource");
         CompileShader = (delegate* unmanaged<uint, void>)Proc("glCompileShader");
@@ -151,6 +152,7 @@ internal sealed unsafe class Gl : IDisposable
     internal delegate* unmanaged<uint, void> Clear;
     internal delegate* unmanaged<float, float, float, float, void> ClearColor;
     internal delegate* unmanaged<void> Finish;
+    internal delegate* unmanaged<void> Flush;
     internal delegate* unmanaged<uint, uint> CreateShader;
     internal delegate* unmanaged<uint, int, byte**, int*, void> ShaderSource;
     internal delegate* unmanaged<uint, void> CompileShader;

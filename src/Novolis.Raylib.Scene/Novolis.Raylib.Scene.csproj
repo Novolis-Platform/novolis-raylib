@@ -13,4 +13,24 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Novolis.Raylib.Scene.Unit" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)runtimes\win-x64\native\novolis_scene_nvenc.dll"
+          Pack="true"
+          PackagePath="runtimes/win-x64/native"
+          CopyToOutputDirectory="PreserveNewest"
+          Condition="Exists('$(MSBuildThisFileDirectory)runtimes\win-x64\native\novolis_scene_nvenc.dll')" />
+    <None Include="$(MSBuildThisFileDirectory)runtimes\win-x64\native\novolis_scene_nvenc.dll"
+          Link="novolis_scene_nvenc.dll"
+          CopyToOutputDirectory="PreserveNewest"
+          Condition="Exists('$(MSBuildThisFileDirectory)runtimes\win-x64\native\novolis_scene_nvenc.dll')" />
+    <None Include="$(MSBuildThisFileDirectory)runtimes\linux-x64\native\libnovolis_scene_nvenc.so"
+          Pack="true"
+          PackagePath="runtimes/linux-x64/native"
+          CopyToOutputDirectory="PreserveNewest"
+          Condition="Exists('$(MSBuildThisFileDirectory)runtimes\linux-x64\native\libnovolis_scene_nvenc.so')" />
+    <None Include="$(MSBuildThisFileDirectory)..\..\codegen\native\scene-nvenc\out\novolis_scene_nvenc.dll"
+          Link="novolis_scene_nvenc.dll"
+          CopyToOutputDirectory="PreserveNewest"
+          Condition="!Exists('$(MSBuildThisFileDirectory)runtimes\win-x64\native\novolis_scene_nvenc.dll') and Exists('$(MSBuildThisFileDirectory)..\..\codegen\native\scene-nvenc\out\novolis_scene_nvenc.dll')" />
+  </ItemGroup>
 </Project>

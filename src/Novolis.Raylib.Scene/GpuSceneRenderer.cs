@@ -22,7 +22,10 @@ public sealed unsafe class GpuSceneRenderer : IDisposable
     readonly SceneLight[] lights;
     readonly Dictionary<string, uint> textures = new(StringComparer.OrdinalIgnoreCase);
     uint shadows, irradiance;
-    uint nv12Luma, nv12Chroma, nv12Frame;
+    uint nv12Luma, nv12Chroma;
+    readonly uint[] nv12Frame = new uint[2];
+    readonly uint[] nv12Color = new uint[2];
+    int nv12Slot;
     readonly uint[] videoPack = new uint[2];
     int videoInFlight, videoOldest;
     bool videoReady, disposed;
@@ -127,8 +130,33 @@ public sealed unsafe class GpuSceneRenderer : IDisposable
     /// <summary>Output height in pixels.</summary>
     public int Height => height;
 
+    /// <summary>Supersampling factor used while drawing, 1 or 2.</summary>
+    public int Scale => scale;
+
     /// <summary>Bytes in one top-down NV12 video frame.</summary>
     public int Nv12FrameBytes => checked(width * height * 3 / 2);
+
+    /// <summary>Packed top-down NV12 texture after <see cref="DrawNv12"/>.</summary>
+    public uint Nv12Texture
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            EnsureVideo();
+            return nv12Color[nv12Slot ^ 1];
+        }
+    }
+
+    /// <summary>Packed NV12 texture from the draw before <see cref="Nv12Texture"/>.</summary>
+    public uint Nv12PreviousTexture
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            EnsureVideo();
+            return nv12Color[nv12Slot];
+        }
+    }
 
     /// <summary>Capture one complete frame in bottom-up RGBA order.</summary>
     public void Draw(SceneCamera view, Span<byte> pixels, bool enhanced = true)
@@ -146,6 +174,23 @@ public sealed unsafe class GpuSceneRenderer : IDisposable
         gl.Check();
     }
 
+    /// <summary>Render one frame into the packed NV12 texture and wait for the GPU.</summary>
+    public void DrawNv12(SceneCamera view, bool enhanced = true)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        ArgumentNullException.ThrowIfNull(view);
+        if ((width & 1) != 0 || (height & 1) != 0)
+            throw new InvalidOperationException("NV12 capture needs even width and height.");
+        if (videoInFlight != 0)
+            throw new InvalidOperationException("Finish NV12 readback before drawing a GPU encode frame.");
+
+        EnsureVideo();
+        RenderFrame(view, enhanced);
+        ConvertNv12(nv12Slot);
+        gl.Flush();
+        nv12Slot ^= 1;
+    }
+
     /// <summary>Render one frame and start GPU NV12 readback. At most two frames may be in flight.</summary>
     public void QueueNv12(SceneCamera view, bool enhanced = true)
     {
@@ -158,11 +203,11 @@ public sealed unsafe class GpuSceneRenderer : IDisposable
 
         EnsureVideo();
         RenderFrame(view, enhanced);
-        ConvertNv12();
+        ConvertNv12(0);
         int slot = (videoOldest + videoInFlight) & 1;
         gl.PixelStorei(Gl.PackAlignment, 1);
         gl.BindBuffer(Gl.PixelPackBuffer, videoPack[slot]);
-        gl.BindFramebuffer(Gl.ReadFramebuffer, nv12Frame);
+        gl.BindFramebuffer(Gl.ReadFramebuffer, nv12Frame[0]);
         gl.ReadPixels(0, 0, width, height + height / 2, Gl.Red, Gl.UnsignedByte, null);
         gl.BindBuffer(Gl.PixelPackBuffer, 0);
         gl.PixelStorei(Gl.PackAlignment, 4);
@@ -282,7 +327,8 @@ public sealed unsafe class GpuSceneRenderer : IDisposable
 
         nv12Luma = gl.Compile(SceneShaders.Screen, SceneShaders.Nv12Luma);
         nv12Chroma = gl.Compile(SceneShaders.Screen, SceneShaders.Nv12Chroma);
-        _ = CreatePlane(Gl.R8, width, height + height / 2, out nv12Frame);
+        for (int i = 0; i < nv12Color.Length; i++)
+            nv12Color[i] = CreatePlane(Gl.R8, width, height + height / 2, out nv12Frame[i]);
         int bytes = Nv12FrameBytes;
         for (int i = 0; i < videoPack.Length; i++)
         {
@@ -312,12 +358,12 @@ public sealed unsafe class GpuSceneRenderer : IDisposable
         return texture;
     }
 
-    void ConvertNv12()
+    void ConvertNv12(int slot)
     {
         gl.Disable(Gl.DepthTest);
         gl.ActiveTexture(Gl.Texture0);
         gl.BindTexture(Gl.Texture2D, readbackColor);
-        gl.BindFramebuffer(Gl.Framebuffer, nv12Frame);
+        gl.BindFramebuffer(Gl.Framebuffer, nv12Frame[slot]);
         gl.UseProgram(nv12Luma);
         gl.Uniform1i(gl.Uniform(nv12Luma, "frame"), 0);
         gl.Uniform1i(gl.Uniform(nv12Luma, "frameHeight"), height);

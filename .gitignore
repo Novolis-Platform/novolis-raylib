@@ -22,6 +22,9 @@ codegen/native/raylib6-android-host/out/
 *.dylib
 !src/Novolis.Raylib.Native/runtimes/**
 !src/Novolis.Raylib.Raygui.Native/runtimes/**
+!src/Novolis.Raylib.Scene/runtimes/**
+codegen/native/scene-nvenc/build/
+codegen/native/scene-nvenc/out/
 # MTP / VS test output
 TestResults/
 [Tt]est[Rr]esults/

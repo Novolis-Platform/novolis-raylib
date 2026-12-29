@@ -68,7 +68,7 @@ Look atlases should set `UvSpace.Image` and `Mipmaps = false`. Screen textures k
 
 ## Capture
 
-`GpuSceneRenderer.Draw` writes bottom-up RGBA. `SceneStills.Render` writes named PNGs. `SceneVideo.Encode` converts each frame to packed top-down NV12 on the GPU, overlaps pixel-buffer readback and FFmpeg writes with the next draw, and writes H.264 through FFmpeg on PATH. Hardware encoders (`h264_nvenc`, `h264_qsv`, `h264_amf`, `h264_mf`) are probed once and cached; `libx264` is the fallback. `SceneVideo.Record` takes an `ISceneMove`. Capture uses a private framebuffer, so output size does not depend on the desktop. Video width and height must be even.
+`GpuSceneRenderer.Draw` writes bottom-up RGBA. `SceneStills.Render` writes named PNGs. `SceneVideo.Encode` converts each frame to packed top-down NV12 on the GPU. When NVIDIA NVENC is available, it copies that texture through CUDA into NVENC and muxes the H.264 packets with FFmpeg. Otherwise it overlaps pixel-buffer readback and FFmpeg writes with the next draw. Hardware encoders (`h264_nvenc`, `h264_qsv`, `h264_amf`, `h264_mf`) are probed once and cached; `libx264` is the fallback. `SceneVideo.Record` takes an `ISceneMove`. Capture uses a private framebuffer, so output size does not depend on the desktop. Video width and height must be even.
 
 ## Camera moves
 
