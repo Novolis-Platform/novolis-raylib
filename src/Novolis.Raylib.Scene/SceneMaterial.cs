@@ -14,6 +14,12 @@ public sealed class SceneMaterial
     /// <summary>Self-illumination added after lighting.</summary>
     public float Emission { get; init; }
 
+    /// <summary>
+    /// Emission colour. Black falls back to the part albedo so older finishes
+    /// that only set <see cref="Emission"/> keep their previous glow.
+    /// </summary>
+    public Vector3 EmissionColor { get; init; }
+
     /// <summary>Clearcoat strength in 0..1.</summary>
     public float Coat { get; init; }
 
@@ -38,8 +44,17 @@ public sealed class SceneMaterial
     /// <summary>Specular stretch in -1..1.</summary>
     public float Anisotropy { get; init; }
 
+    /// <summary>Beer-Lambert style absorption. Zero leaves the albedo unchanged.</summary>
+    public float Absorption { get; init; }
+
     /// <summary>Optional colour texture path, absolute or relative to the texture folder.</summary>
     public string? Texture { get; init; }
+
+    /// <summary>Optional height/bump texture path. Red channel is height.</summary>
+    public string? BumpTexture { get; init; }
+
+    /// <summary>Optional tangent-space normal texture path.</summary>
+    public string? NormalTexture { get; init; }
 
     /// <summary>
     /// Optional UVs. Length may match indices (one UV per corner) or vertices (one UV per vertex).

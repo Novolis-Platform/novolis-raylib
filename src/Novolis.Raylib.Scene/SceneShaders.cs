@@ -11,6 +11,8 @@ internal static class SceneShaders
         layout(location=4) in vec4 surface;
         layout(location=5) in vec4 extra;
         layout(location=6) in vec4 film;
+        layout(location=7) in float absorb;
+        layout(location=8) in vec3 glow;
         uniform vec3 eye,forwardDir,rightDir;
         uniform vec2 lens;
         out vec3 p,n,c;
@@ -18,11 +20,13 @@ internal static class SceneShaders
         out vec4 finish;
         out vec4 lobe;
         out vec4 glass;
+        out float soak;
+        out vec3 emit;
         void main(){
             p=position-eye;
             float z=dot(p,forwardDir);
             gl_Position=vec4(lens*vec2(dot(p,rightDir),dot(p,cross(forwardDir,rightDir))),1.0004*z-.04,z);
-            n=normal;c=base;coord=uv;finish=surface;lobe=extra;glass=film;
+            n=normal;c=base;coord=uv;finish=surface;lobe=extra;glass=film;soak=absorb;emit=glow;
         }
         """;
 
@@ -33,19 +37,28 @@ internal static class SceneShaders
         in vec4 finish;
         in vec4 lobe;
         in vec4 glass;
+        in float soak;
+        in vec3 emit;
         uniform sampler2D paint;
+        uniform sampler2D bump;
+        uniform sampler2D normalMap;
+        uniform float hasAlbedo;
+        uniform float hasBump;
+        uniform float hasNormal;
         uniform vec3 eye;
         layout(location=0) out vec4 pos;
         layout(location=1) out vec4 norm;
         layout(location=2) out vec4 albedo;
         layout(location=3) out vec4 coat;
         layout(location=4) out vec4 film;
+        layout(location=5) out vec4 glow;
         void main(){
             vec3 color=c;
-            if(finish.w>.5){
+            if(finish.w>.5 && hasAlbedo>.5){
                 vec4 ink=texture(paint,coord);
                 color=ink.rgb+(1.-ink.a)*c;
             }
+            color/=1.+max(soak,0.)*.12;
             vec3 world=p+eye;
             float grain=glass.z,relief=glass.w;
             if(grain>.01){
@@ -53,7 +66,18 @@ internal static class SceneShaders
                 color*=.90+.20*nse;
             }
             vec3 nn=n;
-            if(relief>.001){
+            vec3 tangent=normalize(cross(nn,abs(nn.y)<.95?vec3(0.,1.,0.):vec3(1.,0.,0.)));
+            vec3 bitangent=cross(nn,tangent);
+            if(hasNormal>.5){
+                vec3 tn=texture(normalMap,coord).xyz*2.-1.;
+                nn=normalize(tangent*tn.x+bitangent*tn.y+nn*tn.z);
+            }else if(hasBump>.5){
+                float h=texture(bump,coord).r;
+                float hx=texture(bump,coord+vec2(.004,0.)).r-h;
+                float hy=texture(bump,coord+vec2(0.,.004)).r-h;
+                float strength=max(relief,0.12)*6.;
+                nn=normalize(nn-strength*(hx*tangent+hy*bitangent));
+            }else if(relief>.001){
                 float period=max(grain,1.)*.001;
                 float hx=sin(world.x/period)*cos(world.z/period);
                 float hz=cos(world.x/period)*sin(world.z/period);
@@ -64,6 +88,7 @@ internal static class SceneShaders
             albedo=vec4(color,finish.z);
             coat=lobe;
             film=glass;
+            glow=vec4(emit,1.);
         }
         """;
 
@@ -76,10 +101,12 @@ internal static class SceneShaders
 
     internal const string Composite = """
         #version 330 core
-        uniform sampler2D layer0,layer1,layer2,layer3,layer4;
+        uniform sampler2D layer0,layer1,layer2,layer3,layer4,layer5,opaqueColor;
+        uniform int glassPass;
         uniform vec3 lamp[48],tint[48],axis[48],side[48];
         uniform float layerId[48];
         uniform sampler2DArrayShadow depths;
+        uniform float shadowLens[48];
         uniform sampler3D irradiance;
         uniform vec3 gridOrigin,gridExtent;
         uniform int count,enhanced,regions;
@@ -101,9 +128,20 @@ internal static class SceneShaders
                 if(edge>=.5)break;
                 vec3 q=texture(layer0,st).xyz;
                 float behind=z-dot(q,forwardDir);
-                if(behind>0. && behind<stepSize*1.6 && dot(texture(layer1,st).xyz,ray)<-.15){
+                vec4 hitLobe=texture(layer3,st);
+                float hitTransmit=clamp(max(hitLobe.z,1.-hitLobe.w),0.,1.);
+                if(behind>0. && behind<stepSize*1.6 && dot(texture(layer1,st).xyz,ray)<-.15 && hitTransmit<.18){
                     vec4 diffuse=texture(layer2,st);
-                    return mix(pow(diffuse.rgb,vec3(2.2))*(.6+diffuse.a),sky,smoothstep(.35,.5,edge));
+                    vec3 lit=pow(diffuse.rgb,vec3(2.2))*.45;
+                    float emitAmt=max(diffuse.a,0.);
+                    if(emitAmt>1e-4){
+                        vec3 emit=texture(layer5,st).rgb;
+                        vec3 glow=dot(emit,emit)>1e-6?emit:diffuse.rgb;
+                        vec3 emitLin=pow(max(glow,vec3(0)),vec3(2.2));
+                        float cover=1.-exp(-emitAmt*.22);
+                        lit=mix(lit,emitLin*(1.05+.035*min(emitAmt,48.)),cover);
+                    }
+                    return mix(lit,sky,smoothstep(.35,.5,edge));
                 }
             }
             return sky;
@@ -113,7 +151,15 @@ internal static class SceneShaders
             ivec2 pixel=ivec2(gl_FragCoord.xy);
             vec4 a=texelFetch(layer0,pixel,0),b=texelFetch(layer1,pixel,0),c=texelFetch(layer2,pixel,0);
             vec3 p=a.xyz,n=b.xyz,v=normalize(-p);
-            if(dot(n,n)<.2){frag=vec4(.016,.023,.038,1);return;}
+            if(dot(n,n)<.2){
+                if(glassPass==1){
+                    vec2 uv=gl_FragCoord.xy/vec2(textureSize(opaqueColor,0));
+                    frag=texture(opaqueColor,uv);
+                    return;
+                }
+                frag=vec4(.016,.023,.038,1);
+                return;
+            }
             bool display=a.w<0.;
             float metal=max(a.w,0.),rough=clamp(b.w,.07,1.);
             vec4 lobe=texelFetch(layer3,pixel,0),film=texelFetch(layer4,pixel,0);
@@ -148,23 +194,34 @@ internal static class SceneShaders
                 vec3 l=normalize(d);
                 float z=dot(-d,axis[i]);
                 if(z<.02 || dd>10000.)continue;
-                vec2 uv=.5-.115*vec2(dot(d,side[i]),dot(d,cross(axis[i],side[i])))/z;
+                float halfLens=.5*max(shadowLens[i],.04);
+                vec2 uv=.5-halfLens*vec2(dot(d,side[i]),dot(d,cross(axis[i],side[i])))/z;
                 float edge=max(abs(uv.x-.5),abs(uv.y-.5));
                 if(edge>=.5)continue;
                 vec3 up=cross(axis[i],side[i]);
-                float plane=max(0.,dot(d,n)-max(.001,z*.001));
+                float ndotl=max(dot(n,l),0.);
+                float slope=sqrt(max(1.-ndotl*ndotl,0.));
+                float bias=.00028+.0009*slope/max(ndotl,.22);
+                float plane=max(0.,dot(d,n)-max(.0006,z*(.00035+bias)));
                 if(plane<=.001)continue;
                 float vis=0.;
-                for(int k=0;k<8;k++){
-                    float theta=float(k)*2.4;
-                    vec2 tap=vec2(cos(theta),sin(theta))*sqrt(float(k))*.0016;
-                    float resolution=float(textureSize(depths,0).x);
+                float resolution=float(textureSize(depths,0).x);
+                float radius=3.4/resolution;
+                float spin=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)*6.2831853;
+                float cs=cos(spin),sn=sin(spin);
+                vec2 poisson[16]=vec2[](
+                    vec2(-.9420,-.3991),vec2(.9456,-.7689),vec2(-.0942,-.9294),vec2(.3449,.2939),
+                    vec2(-.9159,.4577),vec2(-.8154,-.8791),vec2(-.3828,.2768),vec2(.9748,.7565),
+                    vec2(.4432,-.9751),vec2(.5374,-.4737),vec2(-.2649,-.4189),vec2(.7919,.1909),
+                    vec2(-.2419,.9971),vec2(-.8141,.9144),vec2(.1998,.7864),vec2(.1438,-.1410));
+                for(int k=0;k<16;k++){
+                    vec2 tap=vec2(cs*poisson[k].x-sn*poisson[k].y,sn*poisson[k].x+cs*poisson[k].y)*radius;
                     vec2 samplePoint=(floor((uv+tap)*resolution)+.5)/resolution;
-                    vec2 xy=(samplePoint-.5)/.115;
+                    vec2 xy=(samplePoint-.5)/halfLens;
                     vec3 ray=axis[i]+side[i]*xy.x+up*xy.y;
                     float denom=-dot(ray,n);
                     float ref=1.0002-.02*max(denom,.0)/plane;
-                    vis+=texture(depths,vec4(samplePoint,layerId[i],ref))*.125;
+                    vis+=texture(depths,vec4(samplePoint,layerId[i],ref))*.0625;
                 }
                 vec3 light=tint[i]*sqrt(max(0.,dot(-l,axis[i])))*.13/(.48+dd)*(.018+.982*vis)*(1.-smoothstep(.4,.5,edge));
                 float nl=max(dot(l,n),0.);
@@ -183,8 +240,28 @@ internal static class SceneShaders
             if(display){dif*=.10;fresnel*=.035;}
             vec3 lit=(base*dif*(1.-metal*.74)+(spec+ambient)*fresnel)*occlusion;
             lit+=sheen*rim*vec3(.18);
-            lit=mix(lit,environment(p+n*.02,refract(-v,n,1./ior),ambient),transmit);
-            lit+=base*c.a*1.65;
+            float glassFresnel=dielectric+(1.-dielectric)*pow(1.-max(dot(n,v),0.),5.);
+            float seeThrough=transmit*(1.-glassFresnel);
+            vec3 through=environment(p+n*.02,refract(-v,n,1./ior),ambient);
+            if(glassPass==1 && transmit>.18){
+                vec3 up=cross(forwardDir,rightDir);
+                vec3 bent=refract(-v,n,1./ior);
+                vec2 uv=gl_FragCoord.xy/vec2(textureSize(opaqueColor,0));
+                vec2 offset=.16*vec2(dot(bent,rightDir),dot(bent,up));
+                vec3 bg=texture(opaqueColor,clamp(uv+offset,vec2(.001),vec2(.999))).rgb;
+                through=pow(max(bg,vec3(0)),vec3(2.2));
+            }
+            through*=mix(vec3(1.),base,.18);
+            lit=mix(lit,through,seeThrough);
+            float emitAmt=max(c.a,0.);
+            if(emitAmt>1e-4){
+                vec3 emit=texelFetch(layer5,pixel,0).rgb;
+                vec3 glow=dot(emit,emit)>1e-6?emit:c.rgb;
+                vec3 emitLin=pow(max(glow,vec3(0)),vec3(2.2));
+                float cover=1.-exp(-emitAmt*.22);
+                lit=mix(lit,emitLin*(1.05+.035*min(emitAmt,48.)),cover);
+                lit+=emitLin*cover*rim*.32;
+            }
             lit=max(vec3(0),mix(vec3(dot(lit,vec3(.2126,.7152,.0722))),lit,1.19));
             lit=lit*(1.+lit*.16)/(1.+lit);
             frag=vec4(pow(max(lit,vec3(0)),vec3(.51)),1);

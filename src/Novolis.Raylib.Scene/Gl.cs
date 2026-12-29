@@ -46,7 +46,13 @@ internal sealed unsafe class Gl : IDisposable
     internal const uint TextureMinFilter = 0x2801;
     internal const uint TextureMagFilter = 0x2800;
     internal const uint TextureCompareMode = 0x884C;
+    internal const uint TextureCompareFunc = 0x884D;
     internal const uint CompareRefToTexture = 0x884E;
+    internal const uint TextureWrapS = 0x2802;
+    internal const uint TextureWrapT = 0x2803;
+    internal const uint ClampToEdge = 0x812F;
+    internal const uint Lequal = 0x0203;
+    internal const uint PolygonOffsetFill = 0x8037;
     internal const uint Linear = 0x2601;
     internal const uint Nearest = 0x2600;
     internal const uint LinearMipmapLinear = 0x2703;
@@ -142,6 +148,7 @@ internal sealed unsafe class Gl : IDisposable
         VertexAttribPointer = (delegate* unmanaged<uint, int, uint, byte, int, void*, void>)Proc("glVertexAttribPointer");
         DrawArrays = (delegate* unmanaged<uint, int, int, void>)Proc("glDrawArrays");
         ReadPixels = (delegate* unmanaged<int, int, int, int, uint, uint, void*, void>)Proc("glReadPixels");
+        PolygonOffset = (delegate* unmanaged<float, float, void>)Proc("glPolygonOffset");
     }
 
     internal delegate* unmanaged<uint> GetError;
@@ -208,6 +215,7 @@ internal sealed unsafe class Gl : IDisposable
     internal delegate* unmanaged<uint, int, uint, byte, int, void*, void> VertexAttribPointer;
     internal delegate* unmanaged<uint, int, int, void> DrawArrays;
     internal delegate* unmanaged<int, int, int, int, uint, uint, void*, void> ReadPixels;
+    internal delegate* unmanaged<float, float, void> PolygonOffset;
 
     internal uint GenTexture()
     {

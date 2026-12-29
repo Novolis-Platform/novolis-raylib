@@ -26,22 +26,25 @@ internal sealed unsafe class RadianceGrid
         energy = new Vector3[w * h * d];
     }
 
-    public void Scatter(Vector3 source, Vector3 axis, Vector3 right, Vector3 flux, float[] depth, int size)
+    public void Scatter(Vector3 source, Vector3 axis, Vector3 right, Vector3 flux, float[] depth, int size, float lens)
     {
         var up = Vector3.Cross(axis, right);
-        for (int j = 1; j < size; j += 2)
-        for (int i = 1; i < size; i += 2)
+        int stride = System.Math.Max(2, size / 192);
+        float invLens = 1f / System.MathF.Max(lens, .04f);
+        float sampleWeight = stride * stride;
+        for (int j = stride / 2; j < size; j += stride)
+        for (int i = stride / 2; i < size; i += stride)
         {
             float z = .02f / (1.0002f - depth[j * size + i]);
             if (z > 15 || z < .045f)
                 continue;
-            Vector3 dir = axis + right * ((2 * (i + .5f) / size - 1) / .23f) + up * ((2 * (j + .5f) / size - 1) / .23f);
+            Vector3 dir = axis + right * ((2 * (i + .5f) / size - 1) * invLens) + up * ((2 * (j + .5f) / size - 1) * invLens);
             var cell = (source + dir * (z - .05f) - origin) / extent * new Vector3(w, h, d);
             int x = (int)cell.X, y = (int)cell.Y, t = (int)cell.Z;
             if (x < 0 || x >= w || y < 0 || y >= h || t < 0 || t >= d)
                 continue;
             float r = dir.LengthSquared();
-            energy[(t * h + y) * w + x] += flux * (4 / (.23f * .23f * size * size * MathF.PI * r * r));
+            energy[(t * h + y) * w + x] += flux * (sampleWeight / (lens * lens * size * size * System.MathF.PI * r * r));
         }
     }
 

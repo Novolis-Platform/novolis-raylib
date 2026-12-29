@@ -17,6 +17,12 @@ public sealed class ScenePart
     /// <summary>Finish applied to every triangle of this part.</summary>
     public SceneMaterial Material { get; init; } = new();
 
+    /// <summary>
+    /// Optional per-vertex normals. When present, the GPU path shades smoothly
+    /// instead of using one face normal per triangle.
+    /// </summary>
+    public Vector3[]? Normals { get; init; }
+
     /// <summary>Throws when the mesh or UVs cannot be uploaded.</summary>
     public void Validate()
     {
@@ -29,6 +35,9 @@ public sealed class ScenePart
             if ((uint)index >= (uint)Vertices.Length)
                 throw new ArgumentOutOfRangeException(nameof(Indices), "Index is outside the vertex list.");
         }
+
+        if (Normals is { } normals && normals.Length != Vertices.Length)
+            throw new ArgumentException("Normal count must match vertices.", nameof(Normals));
 
         var uv = Material.Uv;
         if (uv is null)
